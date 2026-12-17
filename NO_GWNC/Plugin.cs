@@ -39,16 +39,7 @@ public class Plugin : BaseUnityPlugin
         var nukeCommand = new NukeCommand(Config);
         if (nukeCommand.Enable)
         {
-            if (CommandService.TryGetCommand(nukeCommand.OutputName, out _))
-            {
-                Log.LogWarning(
-                    $"Command \"{nukeCommand.OutputName}\" is already registered, NO_GWNC will not register another.");
-            }
-            else
-            {
-                CommandService.AddCommand(nukeCommand);
-                Log.LogInfo($"Registered GW command \"{nukeCommand.OutputName}\".");
-            }
+            CommandService.RegisterCommand(nukeCommand);
         }
         else
         {
@@ -58,16 +49,7 @@ public class Plugin : BaseUnityPlugin
         var sabreCommand = new SabreCommand(Config);
         if (sabreCommand.Enable)
         {
-            if (CommandService.TryGetCommand(sabreCommand.OutputName, out _))
-            {
-                Log.LogWarning(
-                    $"Command \"{sabreCommand.OutputName}\" is already registered, NO_GWNC will not register another.");
-            }
-            else
-            {
-                CommandService.AddCommand(sabreCommand);
-                Log.LogInfo($"Registered GW command \"{sabreCommand.OutputName}\".");
-            }
+                CommandService.RegisterCommand(sabreCommand);
         }
         
         Log.LogInfo($"Plugin {MyPluginInfo.PLUGIN_GUID} is loaded!");

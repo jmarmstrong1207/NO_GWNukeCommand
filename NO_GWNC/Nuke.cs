@@ -2,14 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
-using Com.Graywar.NoServerManager.Proto;
 using Cysharp.Threading.Tasks;
 using GW_server_plugin.Features.CommandUtils;
 using GW_server_plugin.Helpers;
 using Mirage;
+using NuclearOption.ModdingApi;
 using NuclearOption.Networking;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using PermissionLevel = Com.Graywar.NoServerManager.Proto.PermissionLevel;
 
 namespace NO_GWNC;
 
@@ -29,29 +30,39 @@ internal sealed class NukeCommand : ConfigurableCommand, IGameCommand
     
     public override PermissionLevel DefaultPermissionLevel => PermissionLevel.Moderator;
     
-    public override string OutputName => "nuke";
     
+    /// <inheritdoc />
+    public override string Name => "nuke";
+    
+    /// <inheritdoc />
     public override string Description =>
         "Nuke a player (who's spawned in) with a 250kt nuke. Optional modes: stealth, safe, or unsafe. Use !all to nuke everyone.";
     
-    public override string Usage => "nuke <player name / ID / SteamID> [stealth|safe|unsafe] | nuke !all";
+
+    public string Usage => "nuke <player name / ID / SteamID> [stealth|safe|unsafe] OR nuke !all";
     
-    public UniTask<bool> Validate(Player player, string[] args) =>
-        UniTask.FromResult(TryParseArguments(args, out _, out _));
+    /// <inheritdoc />
+    public override ChatCommandArgument[] Arguments =>
+    [
+        new("playername|ID|SteamID|!all", ChatArgumentType.Text),
+        new("stealth|safe|unsafe|", ChatArgumentType.Text, true)
+    ];
     
-    public UniTask<(bool success, string? response)> Execute(Player player, string[] args)
+    public UniTask<ChatCommandResult> Execute(ChatCommandRequest request)
     {
-        if (args.Length == 1 && args[0].Equals("!all", StringComparison.OrdinalIgnoreCase))
+        var args = request.Args;
+        if (args.Count == 1 && args[0].Equals("!all", StringComparison.OrdinalIgnoreCase))
             return ExecuteNukeAll();
         
-        if (!TryParseArguments(args, out var targetText, out var mode))
-            return Result(false, $"Usage: {Usage}");
+        if (!TryParseArguments((string[]) args, out var targetText, out var mode))
+            return UniTask.FromResult(ChatCommandResult.ClientError(
+                $"Usage: {Usage}"));
         
-        if (!PlayerUtils.TryFindPlayer(targetText, out var targetPlayer) || targetPlayer == null)
-            return Result(false, $"Could not find player \"{targetText}\".");
+        if (!PlayerUtils.TryFindPlayer(targetText, out PlayerHandle? targetPlayer, out _) || targetPlayer == null)
+            return UniTask.FromResult(ChatCommandResult.ClientError($"Could not find player \"{targetText}\""));
         
-        if (!NukeService.TrySmite(targetPlayer, mode, out var error))
-            return Result(false, error);
+        if (!NukeService.TrySmite(targetPlayer.Value.GetInternalPlayer(), mode, out var error))
+            return UniTask.FromResult(ChatCommandResult.ClientError(error));
         
         var modeText = mode switch
         {
@@ -61,7 +72,7 @@ internal sealed class NukeCommand : ConfigurableCommand, IGameCommand
             _ => ""
         };
         
-        return Result(true, $"Nuked {targetPlayer.GetDisplayName()}{modeText}.");
+        return UniTask.FromResult(ChatCommandResult.Ok($"Nuked {targetPlayer.Value.GetInternalPlayer().GetDisplayName()}{modeText}."));
     }
     
     private static bool TryParseArguments(string[] args, out string targetText, out NukeMode mode)
@@ -111,7 +122,7 @@ internal sealed class NukeCommand : ConfigurableCommand, IGameCommand
         return false;
     }
     
-    private static UniTask<(bool success, string? response)> ExecuteNukeAll()
+    private static UniTask<ChatCommandResult> ExecuteNukeAll()
     {
         var targets = new List<Player>();
         foreach (var connection in Globals.AuthenticatedPlayers)
@@ -126,7 +137,7 @@ internal sealed class NukeCommand : ConfigurableCommand, IGameCommand
         }
         
         if (targets.Count == 0)
-            return Result(false, "There are no spawned players to nuke.");
+            return UniTask.FromResult(ChatCommandResult.ClientError("There are no spawned players to nuke."));
         
         var nuked = 0;
         var failed = 0;
@@ -143,9 +154,9 @@ internal sealed class NukeCommand : ConfigurableCommand, IGameCommand
                     $"Failed to nuke {targetPlayer.GetDisplayName()} ({targetPlayer.SteamID}) during !all: {error}");
             }
         
-        return Result(nuked > 0, failed == 0
-            ? $"Nuked all {nuked} spawned players."
-            : $"Nuked {nuked} spawned players; {failed} failed.");
+        return (failed == 0)
+            ? UniTask.FromResult(ChatCommandResult.Ok($"Nuked all {nuked} spawned players."))
+            : UniTask.FromResult(ChatCommandResult.ClientError($"Nuked {nuked} spawned players; {failed} failed."));
     }
     
     private static UniTask<(bool success, string? response)> Result(bool success, string response) =>
@@ -219,10 +230,10 @@ public static class NukeService
             
             // Match the important part of Spawner.SpawnSavedMissile / SpawnMissile, but use a special observer filter
             // before Mirage spawns it
-            missile.NetworkstartPosition = globalPosition;
-            missile.NetworkstartRotation = Quaternion.identity;
+            missile.transform.position = globalPosition.AsVector3();
+            missile.transform.rotation = Quaternion.identity;
             missile.NetworkstartingVelocity = Vector3.zero;
-            missile.NetworkunitName = missile.definition.unitName;
+            missile.unitName = missile.definition.unitName;
             missile.NetworkownerID = PersistentID.None;
             missile.NetworkHQ = targetUnit.NetworkHQ;
             if (missile.rb != null)

@@ -1,14 +1,15 @@
 using System;
 using System.Globalization;
 using BepInEx.Configuration;
-using Com.Graywar.NoServerManager.Proto;
 using Cysharp.Threading.Tasks;
 using GW_server_plugin.Features.CommandUtils;
 using GW_server_plugin.Helpers;
 using Mirage;
+using NuclearOption.ModdingApi;
 using NuclearOption.Networking;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using PermissionLevel = Com.Graywar.NoServerManager.Proto.PermissionLevel;
 
 namespace NO_GWNC;
 
@@ -18,37 +19,47 @@ internal sealed class SabreCommand : ConfigurableCommand, IGameCommand
     {
     }
     
+    /// <inheritdoc />
     public override PermissionLevel DefaultPermissionLevel => PermissionLevel.Moderator;
     
-    public override string OutputName => "sabre";
+    /// <inheritdoc />
+    public override string Name => "sabre";
     
+    /// <inheritdoc />
     public override string Description =>
         "Surround a spawned airborne player with hostile ARH missiles. Use !all to target every spawned player.";
     
-    public override string Usage => "sabre <player name / ID / SteamID | !all> [count] [#km] [@missileKey]";
+    public string Usage => "sabre <player name / ID / SteamID | !all> [count] [#km] [@missileKey]";
     
-    public UniTask<bool> Validate(Player player, string[] args) =>
-        UniTask.FromResult(TryParseArguments(args, out _, out _));
-    
-    public UniTask<(bool success, string? response)> Execute(Player player, string[] args)
+    /// <inheritdoc />
+    public override ChatCommandArgument[] Arguments =>
+    [
+        new("playername|ID|SteamID|!all", ChatArgumentType.Text),
+        new("count", ChatArgumentType.Int),
+        new("distance (km)", ChatArgumentType.Int),
+        new("@missileKey", ChatArgumentType.Text)
+    ];
+
+    public UniTask<ChatCommandResult> Execute(ChatCommandRequest request)
     {
-        if (!TryParseArguments(args, out var targetText, out var options))
-            return Result(false, $"Usage: {Usage}");
+        var args = request.Args;
+        if (!TryParseArguments((string[]) args, out var targetText, out var options))
+            return UniTask.FromResult(ChatCommandResult.ClientError($"Usage: {Usage}"));
         
         if (targetText.Equals("!all", StringComparison.OrdinalIgnoreCase))
             return ExecuteSabreAll(options);
         
-        if (!PlayerUtils.TryFindPlayer(targetText, out var targetPlayer) || targetPlayer == null)
-            return Result(false, $"Could not find player \"{targetText}\".");
+        if (!PlayerUtils.TryFindPlayer(targetText, out var targetPlayer, out _) || targetPlayer == null)
+            return UniTask.FromResult(ChatCommandResult.ClientError($"Could not find player \"{targetText}\"."));
         
-        if (!SabreService.TryLaunch(targetPlayer, options, out var spawned, out var missileKey, out var error))
-            return Result(false, error);
+        if (!SabreService.TryLaunch(targetPlayer.Value.GetInternalPlayer(), options, out var spawned, out var missileKey, out var error))
+            return UniTask.FromResult(ChatCommandResult.ClientError(error));
         
-        return Result(true, $"{spawned}/{options.Count} {missileKey} missile{(spawned == 1 ? "" : "s")} " +
-                            $"launched at {targetPlayer.GetDisplayName()} from {options.DistanceMeters / 1000f:0.##}km.");
+        return UniTask.FromResult(ChatCommandResult.Ok($"{spawned}/{options.Count} {missileKey} missile{(spawned == 1 ? "" : "s")} " +
+                            $"launched at {targetPlayer.Value.GetInternalPlayer().GetDisplayName()} from {options.DistanceMeters / 1000f:0.##}km."));
     }
     
-    private static UniTask<(bool success, string? response)> ExecuteSabreAll(SabreOptions options)
+    private static UniTask<ChatCommandResult> ExecuteSabreAll(SabreOptions options)
     {
         var targetedPlayers = 0;
         var succeeded = 0;
@@ -77,14 +88,12 @@ internal sealed class SabreCommand : ConfigurableCommand, IGameCommand
         }
         
         if (targetedPlayers == 0)
-            return Result(false, "There are no spawned players to Sabre.");
+            return UniTask.FromResult(ChatCommandResult.ClientError("There are no spawned players to Sabre."));
         
-        return Result(
-            succeeded > 0,
-            failed == 0
-                ? $"Sabred all {succeeded} spawned players with {totalMissilesSpawned} missiles."
-                : $"Sabred {succeeded}/{targetedPlayers} spawned players with {totalMissilesSpawned} missiles; " +
-                  $"{failed} failed.");
+        return (failed == 0)
+                ? UniTask.FromResult(ChatCommandResult.ClientError($"Sabred all {succeeded} spawned players with {totalMissilesSpawned} missiles."))
+                : UniTask.FromResult(ChatCommandResult.Ok($"Sabred {succeeded}/{targetedPlayers} spawned players with {totalMissilesSpawned} missiles; " +
+                  $"{failed} failed."));
     }
     
     private static bool TryParseArguments(string[] args, out string targetText, out SabreOptions options)
@@ -336,11 +345,11 @@ public static class SabreService
             }
             
             missile.NetworkHQ = hostileHq;
-            missile.NetworkunitName = missile.definition.unitName;
+            missile.unitName = missile.definition.unitName;
             missile.NetworkownerID = PersistentID.None;
             missile.SetTarget(target);
-            missile.NetworkstartPosition = position;
-            missile.NetworkstartRotation = rotation;
+            missile.transform.position = position.AsVector3();
+            missile.transform.rotation = rotation;
             missile.NetworkstartingVelocity = velocity;
             rb.velocity = velocity;
             networkManager.ServerObjectManager.Spawn(identity);

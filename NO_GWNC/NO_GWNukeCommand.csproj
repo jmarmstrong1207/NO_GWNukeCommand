@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <Game_Path>Y:\Games\steamapps\common\Nuclear Option\NuclearOption_Data\Managed</Game_Path>
+        <Game_Path>/Users/critzlez/Library/Application Support/Steam/steamapps/common/NuclearOptionServer/NuclearOptionServer_Data/Managed</Game_Path>
         <ModDestination>$(Game_Path)\..\..\BepInEx\plugins</ModDestination>
 
         <TargetFramework>net48</TargetFramework>
         <AssemblyName>Apul.NO_GWNukeCommand</AssemblyName>
         <RootNamespace>NO_GWNC</RootNamespace>
-        <Version>0.34.2.3</Version>
+        <Version>0.35</Version>
 
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>latest</LangVersion>
@@ -38,7 +38,7 @@
         <Reference Include="UnityEngine.UI" HintPath="$(Game_Path)\UnityEngine.UI.dll" Private="False" Publicize="True"/>
         <Reference Include="Mirage" HintPath="$(Game_Path)\Mirage.dll" Private="False" Publicize="True"/>
         <Reference Include="UniTask" HintPath="$(Game_Path)\UniTask.dll" Private="False" Publicize="True"/>
-        <Reference Include="GrayWar.ServerPlugin" HintPath="$(SolutionDir)\GrayWar.ServerPlugin\GrayWar.ServerPlugin.dll" Private="False" Publicize="True"/>
+        <Reference Include="GrayWar.ServerPlugin" HintPath="$(HOME)\GrayWar.ServerPlugin\GrayWar.ServerPlugin.dll" Private="False" Publicize="True"/>
     </ItemGroup>
 
     <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
